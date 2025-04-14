@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
-import { useFetcher } from "@remix-run/react";
+import { json } from "@remix-run/node";
+import { useLoaderData, useNavigate } from "@remix-run/react";
 import {
   Page,
   Layout,
@@ -8,115 +9,59 @@ import {
   Card,
   Button,
   BlockStack,
-  Box,
-  List,
-  Link,
   InlineStack,
+  Badge,
+  Box,
+  ResourceList,
+  ResourceItem,
+  Thumbnail,
+  SkeletonBodyText,
+  EmptyState,
+  Link
 } from "@shopify/polaris";
-import { TitleBar, useAppBridge } from "@shopify/app-bridge-react";
+import { TitleBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
+import { getEvents } from "../models/event.server";
+
+// In your app._index.tsx (or whichever file is causing the issue)
+// At the top, add console logs to check all your imports:
+
+console.log('Checking imports:');
+console.log('Polaris components:', { Page, Layout, Text, Card }); // Add all components you're using
+console.log('Custom components/hooks:', { /* list your custom components here */ });
+
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
-
-  return null;
-};
-
-export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
-  const color = ["Red", "Orange", "Yellow", "Green"][
-    Math.floor(Math.random() * 4)
-  ];
-  const response = await admin.graphql(
-    `#graphql
-      mutation populateProduct($product: ProductCreateInput!) {
-        productCreate(product: $product) {
-          product {
-            id
-            title
-            handle
-            status
-            variants(first: 10) {
-              edges {
-                node {
-                  id
-                  price
-                  barcode
-                  createdAt
-                }
-              }
-            }
-          }
-        }
-      }`,
-    {
-      variables: {
-        product: {
-          title: `${color} Snowboard`,
-        },
-      },
-    },
-  );
-  const responseJson = await response.json();
-
-  const product = responseJson.data!.productCreate!.product!;
-  const variantId = product.variants.edges[0]!.node!.id!;
-
-  const variantResponse = await admin.graphql(
-    `#graphql
-    mutation shopifyRemixTemplateUpdateVariant($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
-      productVariantsBulkUpdate(productId: $productId, variants: $variants) {
-        productVariants {
-          id
-          price
-          barcode
-          createdAt
-        }
-      }
-    }`,
-    {
-      variables: {
-        productId: product.id,
-        variants: [{ id: variantId, price: "100.00" }],
-      },
-    },
-  );
-
-  const variantResponseJson = await variantResponse.json();
-
-  return {
-    product: responseJson!.data!.productCreate!.product,
-    variant:
-      variantResponseJson!.data!.productVariantsBulkUpdate!.productVariants,
-  };
+  
+  // Get today's date in YYYY-MM-DD format
+  const today = new Date().toISOString().split('T')[0];
+  
+  // Fetch all events
+  const events = await getEvents(request);
+  
+  // Filter for today's events
+  const todaysEvents = events.filter(event => event.date === today);
+  
+  // Calculate basic stats
+  const totalEvents = events.length;
+  const upcomingEvents = events.filter(event => event.date >= today).length;
+  
+  return json({ 
+    todaysEvents,
+    totalEvents,
+    upcomingEvents
+  });
 };
 
 export default function Index() {
-  const fetcher = useFetcher<typeof action>();
-
-  const shopify = useAppBridge();
-  const isLoading =
-    ["loading", "submitting"].includes(fetcher.state) &&
-    fetcher.formMethod === "POST";
-  const productId = fetcher.data?.product?.id.replace(
-    "gid://shopify/Product/",
-    "",
-  );
-
-  useEffect(() => {
-    if (productId) {
-      shopify.toast.show("Product created");
-    }
-  }, [productId, shopify]);
-  const generateProduct = () => fetcher.submit({}, { method: "POST" });
+  const { todaysEvents, totalEvents, upcomingEvents } = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
+  const [isLoading, setIsLoading] = useState(false);
 
   return (
     <Page>
-      <TitleBar title="Remix app template">
-        <button variant="primary" onClick={generateProduct}>
-          Generate a product
-        </button>
-      </TitleBar>
+      <TitleBar title="Comedy Club Ticketing" />
       <BlockStack gap="500">
         <Layout>
           <Layout.Section>
@@ -124,206 +69,149 @@ export default function Index() {
               <BlockStack gap="500">
                 <BlockStack gap="200">
                   <Text as="h2" variant="headingMd">
-                    Congrats on creating a new Shopify app 🎉
+                    Greenroom Dashboard
                   </Text>
                   <Text variant="bodyMd" as="p">
-                    This embedded app template uses{" "}
-                    <Link
-                      url="https://shopify.dev/docs/apps/tools/app-bridge"
-                      target="_blank"
-                      removeUnderline
-                    >
-                      App Bridge
-                    </Link>{" "}
-                    interface examples like an{" "}
-                    <Link url="/app/additional" removeUnderline>
-                      additional page in the app nav
-                    </Link>
-                    , as well as an{" "}
-                    <Link
-                      url="https://shopify.dev/docs/api/admin-graphql"
-                      target="_blank"
-                      removeUnderline
-                    >
-                      Admin GraphQL
-                    </Link>{" "}
-                    mutation demo, to provide a starting point for app
-                    development.
+                    Manage comedy events, tickets, and check-ins all in one place.
                   </Text>
                 </BlockStack>
-                <BlockStack gap="200">
-                  <Text as="h3" variant="headingMd">
-                    Get started with products
-                  </Text>
-                  <Text as="p" variant="bodyMd">
-                    Generate a product with GraphQL and get the JSON output for
-                    that product. Learn more about the{" "}
-                    <Link
-                      url="https://shopify.dev/docs/api/admin-graphql/latest/mutations/productCreate"
-                      target="_blank"
-                      removeUnderline
-                    >
-                      productCreate
-                    </Link>{" "}
-                    mutation in our API references.
-                  </Text>
-                </BlockStack>
-                <InlineStack gap="300">
-                  <Button loading={isLoading} onClick={generateProduct}>
-                    Generate a product
+
+                <InlineStack gap="500" wrap={false}>
+                  <Button 
+                    primary 
+                    onClick={() => navigate("/app/events")}
+                  >
+                    Manage Events
                   </Button>
-                  {fetcher.data?.product && (
-                    <Button
-                      url={`shopify:admin/products/${productId}`}
-                      target="_blank"
-                      variant="plain"
+                  {todaysEvents.length > 0 && (
+                    <Button 
+                      onClick={() => navigate(`/app/check-in/${todaysEvents[0].id}`)} 
+                      tone="success"
                     >
-                      View product
+                      Door Check-in
                     </Button>
                   )}
                 </InlineStack>
-                {fetcher.data?.product && (
-                  <>
-                    <Text as="h3" variant="headingMd">
-                      {" "}
-                      productCreate mutation
-                    </Text>
-                    <Box
-                      padding="400"
-                      background="bg-surface-active"
-                      borderWidth="025"
-                      borderRadius="200"
-                      borderColor="border"
-                      overflowX="scroll"
-                    >
-                      <pre style={{ margin: 0 }}>
-                        <code>
-                          {JSON.stringify(fetcher.data.product, null, 2)}
-                        </code>
-                      </pre>
-                    </Box>
-                    <Text as="h3" variant="headingMd">
-                      {" "}
-                      productVariantsBulkUpdate mutation
-                    </Text>
-                    <Box
-                      padding="400"
-                      background="bg-surface-active"
-                      borderWidth="025"
-                      borderRadius="200"
-                      borderColor="border"
-                      overflowX="scroll"
-                    >
-                      <pre style={{ margin: 0 }}>
-                        <code>
-                          {JSON.stringify(fetcher.data.variant, null, 2)}
-                        </code>
-                      </pre>
-                    </Box>
-                  </>
-                )}
               </BlockStack>
             </Card>
           </Layout.Section>
+
+          <Layout.Section>
+            <BlockStack gap="500">
+              <Card>
+                <Card.Header title="Today's Shows" />
+                <Card.Section>
+                  {isLoading ? (
+                    <SkeletonBodyText lines={3} />
+                  ) : todaysEvents.length === 0 ? (
+                    <EmptyState
+                      heading="No shows scheduled for today"
+                      image=""
+                    >
+                      <p>Schedule a show or create a repeating event to fill your calendar.</p>
+                    </EmptyState>
+                  ) : (
+                    <ResourceList
+                      resourceName={{ singular: 'show', plural: 'shows' }}
+                      items={todaysEvents}
+                      renderItem={(event) => {
+                        const { id, title, time, ticketTypes } = event;
+                        
+                        // Calculate total tickets sold
+                        const totalCapacity = ticketTypes.reduce((sum, type) => sum + type.availableQuantity, 0);
+                        const ticketsSold = ticketTypes.reduce((sum, type) => sum + (type.availableQuantity - type.availableQuantity), 0);
+                        const percentageSold = totalCapacity > 0 ? Math.round((ticketsSold / totalCapacity) * 100) : 0;
+                        
+                        // Determine badge color based on sales
+                        let badgeStatus: "info" | "success" | "attention" | "warning" | "critical" | undefined = "info";
+                        if (percentageSold >= 90) badgeStatus = "success";
+                        else if (percentageSold >= 70) badgeStatus = "attention";
+                        else if (percentageSold >= 50) badgeStatus = "warning";
+                        
+                        return (
+                          <ResourceItem
+                            id={id}
+                            onClick={() => navigate(`/app/events/${id}`)}
+                            accessibilityLabel={`View details for ${title}`}
+                            shortcutActions={[
+                              {
+                                content: 'Check-in',
+                                onClick: () => navigate(`/app/check-in/${id}`)
+                              }
+                            ]}
+                          >
+                            <InlineStack align="space-between">
+                              <BlockStack gap="100">
+                                <Text variant="headingMd" as="h3">{title}</Text>
+                                <Text variant="bodyMd" as="p">Time: {time}</Text>
+                              </BlockStack>
+                              <InlineStack gap="200">
+                                <Badge status={badgeStatus}>{percentageSold}% Sold</Badge>
+                                <Text variant="bodyMd">{ticketsSold} / {totalCapacity} tickets</Text>
+                              </InlineStack>
+                            </InlineStack>
+                          </ResourceItem>
+                        );
+                      }}
+                    />
+                  )}
+                </Card.Section>
+              </Card>
+            </BlockStack>
+          </Layout.Section>
+
           <Layout.Section variant="oneThird">
             <BlockStack gap="500">
               <Card>
-                <BlockStack gap="200">
-                  <Text as="h2" variant="headingMd">
-                    App template specs
-                  </Text>
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd">
-                        Framework
-                      </Text>
-                      <Link
-                        url="https://remix.run"
-                        target="_blank"
-                        removeUnderline
-                      >
-                        Remix
-                      </Link>
+                <Card.Header title="Event Stats" />
+                <Card.Section>
+                  <BlockStack gap="400">
+                    <InlineStack gap="300" align="space-between">
+                      <Text as="span" variant="bodyMd">Total Events</Text>
+                      <Text as="span" variant="headingMd">{totalEvents}</Text>
                     </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd">
-                        Database
-                      </Text>
-                      <Link
-                        url="https://www.prisma.io/"
-                        target="_blank"
-                        removeUnderline
-                      >
-                        Prisma
-                      </Link>
+                    
+                    <InlineStack gap="300" align="space-between">
+                      <Text as="span" variant="bodyMd">Upcoming Shows</Text>
+                      <Text as="span" variant="headingMd">{upcomingEvents}</Text>
                     </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd">
-                        Interface
-                      </Text>
-                      <span>
-                        <Link
-                          url="https://polaris.shopify.com"
-                          target="_blank"
-                          removeUnderline
-                        >
-                          Polaris
-                        </Link>
-                        {", "}
-                        <Link
-                          url="https://shopify.dev/docs/apps/tools/app-bridge"
-                          target="_blank"
-                          removeUnderline
-                        >
-                          App Bridge
-                        </Link>
-                      </span>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd">
-                        API
-                      </Text>
-                      <Link
-                        url="https://shopify.dev/docs/api/admin-graphql"
-                        target="_blank"
-                        removeUnderline
-                      >
-                        GraphQL API
-                      </Link>
+                    
+                    <InlineStack gap="300" align="space-between">
+                      <Text as="span" variant="bodyMd">Today's Shows</Text>
+                      <Text as="span" variant="headingMd">{todaysEvents.length}</Text>
                     </InlineStack>
                   </BlockStack>
-                </BlockStack>
+                </Card.Section>
               </Card>
+
               <Card>
-                <BlockStack gap="200">
-                  <Text as="h2" variant="headingMd">
-                    Next steps
-                  </Text>
-                  <List>
-                    <List.Item>
-                      Build an{" "}
-                      <Link
-                        url="https://shopify.dev/docs/apps/getting-started/build-app-example"
-                        target="_blank"
-                        removeUnderline
+                <Card.Header title="Quick Actions" />
+                <Card.Section>
+                  <BlockStack gap="300">
+                    <Button 
+                      onClick={() => navigate("/app/events/new")} 
+                      fullWidth
+                    >
+                      Create New Event
+                    </Button>
+                    
+                    <Button 
+                      onClick={() => navigate("/app/events")} 
+                      fullWidth
+                    >
+                      View All Events
+                    </Button>
+                    
+                    {todaysEvents.length > 0 && (
+                      <Button 
+                        onClick={() => navigate(`/app/check-in/${todaysEvents[0].id}`)} 
+                        fullWidth
                       >
-                        {" "}
-                        example app
-                      </Link>{" "}
-                      to get started
-                    </List.Item>
-                    <List.Item>
-                      Explore Shopify’s API with{" "}
-                      <Link
-                        url="https://shopify.dev/docs/apps/tools/graphiql-admin-api"
-                        target="_blank"
-                        removeUnderline
-                      >
-                        GraphiQL
-                      </Link>
-                    </List.Item>
-                  </List>
-                </BlockStack>
+                        Today's Door List
+                      </Button>
+                    )}
+                  </BlockStack>
+                </Card.Section>
               </Card>
             </BlockStack>
           </Layout.Section>
